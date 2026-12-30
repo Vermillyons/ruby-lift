@@ -1,0 +1,66 @@
+name: Build for Mac
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Machine details
+        run: sw_vers; uname -m; xcodebuild -version; cmake --version | head -1
+      - name: Build
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DRL_TESTS=ON
+          cmake --build build --config Release --parallel 4
+      - name: Both chip types included
+        run: |
+          for e in Mix Master; do
+            A="build/RubyLift${e}_artefacts/Release"
+            for f in "$A/AU/Ruby Lift $e.component" "$A/VST3/Ruby Lift $e.vst3" "$A/Standalone/Ruby Lift $e.app"; do
+              lipo "$f/Contents/MacOS/Ruby Lift $e" -verify_arch arm64 x86_64 && lipo -info "$f/Contents/MacOS/Ruby Lift $e"
+            done
+          done
+      - name: Sound and window tests
+        run: |
+          set -o pipefail; mkdir -p shots dist
+          "$(find build -name RLTests -type f -perm +111 | head -1)" | tee "dist/Test report.txt"
+          P="$(find build -name RLPluginTests -type f -perm +111 | head -1)"; "$P" | tee -a "dist/Test report.txt"; "$P" "$PWD/shots"
+      - name: Sound tests as an Intel Mac
+        continue-on-error: true
+        run: arch -x86_64 "$(find build -name RLTests -type f -perm +111 | head -1)"
+      - name: Make the installer
+        run: Installer/build-pkg.sh build dist
+      - name: Install it and check it
+        run: |
+          set -o pipefail
+          sudo installer -pkg "dist/Ruby Lift Installer.pkg" -target /
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          for c in Rlx1 Rlm1; do auval -v aufx $c Vrml | tee -a "dist/Test report.txt"; done
+      - name: Plugin validator
+        run: |
+          curl -fsSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip && unzip -q pv.zip
+          for e in Mix Master; do for p in "/Library/Audio/Plug-Ins/VST3/Ruby Lift $e.vst3" "/Library/Audio/Plug-Ins/Components/Ruby Lift $e.component"; do
+            pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --timeout-ms 180000 --validate "$p"
+          done; done
+      - name: Standalone apps start
+        run: |
+          for e in Mix Master; do
+            "/Applications/Ruby Lift $e.app/Contents/MacOS/Ruby Lift $e" & P=$!
+            sleep 8; kill -0 $P && echo "$e still running after 8 seconds"; kill $P
+          done
+      - name: Uninstaller leaves nothing behind
+        run: |
+          "dist/Uninstall Ruby Lift.command" --yes
+          ! ls -d /Library/Audio/Plug-Ins/*/Ruby\ Lift* /Applications/Ruby\ Lift* 2>/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ruby-Lift-Mac
+          path: |
+            dist
+            shots
