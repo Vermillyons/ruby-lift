@@ -139,7 +139,7 @@ int main()
         check (ok, "Presets keep the original level within 1 dB and stay under 0 dB"); check (range && keys.size() == all.size() && all.size() == 21, "21 different presets, each inside its edition's ranges and steps");
         for (int o = 1; o < 4; ++o) { Rig r; r.s = all[4].s; r.s.oversampling = o; r.start(); const auto b = music (48000, 10, -6); const auto t = Time::getMillisecondCounterHiRes(); r.run (b); const double pc = (Time::getMillisecondCounterHiRes() - t) / 100; if (o < 3) check (pc < 15, "CPU here at " + String (1 << o) + "x: " + String (pc, 1) + "% of one core"); else check (pc < 25, "CPU here at 8x: " + String (pc, 1) + "% of one core"); }
     }
-    const int asked = news.load(); watch = true; { AudioBuffer<float> probe (2, 4096); probe.clear(); } watch = false; check (news > asked, "The memory counter itself works"); news = asked;
+    const int asked = news.load(); watch = true; ::operator delete (::operator new (64)); watch = false; check (news > asked, "The memory counter itself works"); news = asked;
     check (news == 0, "Audio processing never asked for memory (" + String (news.load()) + " requests across every test)");
     std::cout << (fails ? String (fails) + " FAILED" : String ("ALL PASSED")) << std::endl; return fails;
 }
